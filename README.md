@@ -27,7 +27,13 @@ ctest --test-dir build -C Release --output-on-failure
 
 Il progetto contiene una GitHub Action che compila su Windows, esegue i test e crea l'artefatto ZIP `GCodeThumbnail-Windows-x64`. Il test COM carica la DLL e richiede una bitmap, ma non prova la registrazione in Esplora file. Per il momento sono stati eseguiti soltanto i test portabili del core su Linux; DLL, installer e integrazione Explorer da collaudare su Windows.
 
-## Installazione (dopo build Windows riuscita)
+## Installazione guidata (consigliata)
+
+Scaricare l'artefatto `GCodeThumbnail-Setup-0.1.0-x64` da GitHub Actions, estrarre l'EXE e avviarlo. La procedura guidata in italiano o inglese richiede i privilegi di amministratore, installa la DLL in Program Files e registra le miniature. Non richiede PowerShell, Visual Studio, connessione Internet o servizi aggiuntivi. Compatibile con Windows 10/11 x64 (non ARM64). Il setup non è firmato digitalmente: Windows potrebbe mostrare un avviso SmartScreen. Distribuire solo il file ottenuto dalla propria build verificata.
+
+Per rimuoverlo: Impostazioni di Windows > App > GCodeThumbnail > Disinstalla. Il setup non cambia il programma predefinito per aprire i G-code. Conserva altri provider rilevati nelle associazioni della macchina e dell'utente di installazione; eventuali configurazioni di altri profili utente possono prevalere. Se la DLL è già in uso, può essere necessario un riavvio. La cache delle miniature non viene cancellata.
+
+## Installazione manuale (alternativa, dopo build Windows riuscita)
 
 Estrarre il pacchetto in una cartella. In una PowerShell **64 bit avviata come amministratore**, dalla cartella estratta:
 

@@ -23,3 +23,18 @@ jobs:
         with:
           name: GCodeThumbnail-Windows-x64
           path: dist/
+      - name: Build graphical installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw 'Inno Setup 6 is missing from runner' }
+          & $iscc installer/GCodeThumbnail.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test installer and uninstaller
+        shell: pwsh
+        run: ./installer/smoke-test.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GCodeThumbnail-Setup-0.1.0-x64
+          path: setup-output/GCodeThumbnail-Setup-0.1.0-x64.exe
+          if-no-files-found: error
