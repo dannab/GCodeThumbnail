@@ -1,0 +1,25 @@
+name: Windows x64 build
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item build/Release/GCodeThumbnail.dll, build/Release/gct-render.exe, install.ps1, uninstall.ps1, README.md -Destination dist
+          Copy-Item examples -Destination dist -Recurse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GCodeThumbnail-Windows-x64
+          path: dist/
