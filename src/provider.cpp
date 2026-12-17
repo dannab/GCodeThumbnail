@@ -53,5 +53,5 @@ public:
     HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer,REFIID id,void** pp) override{if(!pp)return E_POINTER;*pp=nullptr;if(outer)return CLASS_E_NOAGGREGATION;auto p=new(std::nothrow)Provider;if(!p)return E_OUTOFMEMORY;auto hr=p->QueryInterface(id,pp);p->Release();return hr;}
     HRESULT STDMETHODCALLTYPE LockServer(BOOL lock) override{if(lock)++locks;else --locks;return S_OK;}
 };
-extern "C" __declspec(dllexport) HRESULT __stdcall DllGetClassObject(REFCLSID c,REFIID id,void** pp){if(!pp)return E_POINTER;*pp=nullptr;if(c!=clsid)return CLASS_E_CLASSNOTAVAILABLE;auto f=new(std::nothrow)Factory;if(!f)return E_OUTOFMEMORY;auto hr=f->QueryInterface(id,pp);f->Release();return hr;}
-extern "C" __declspec(dllexport) HRESULT __stdcall DllCanUnloadNow(){return objects==0&&locks==0?S_OK:S_FALSE;}
+STDAPI DllGetClassObject(REFCLSID c,REFIID id,void** pp){if(!pp)return E_POINTER;*pp=nullptr;if(c!=clsid)return CLASS_E_CLASSNOTAVAILABLE;auto f=new(std::nothrow)Factory;if(!f)return E_OUTOFMEMORY;auto hr=f->QueryInterface(id,pp);f->Release();return hr;}
+STDAPI DllCanUnloadNow(){return objects==0&&locks==0?S_OK:S_FALSE;}

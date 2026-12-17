@@ -1,0 +1,4 @@
+LIBRARY GCodeThumbnail
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
