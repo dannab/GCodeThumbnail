@@ -215,8 +215,8 @@ struct Interest {
         // rather than a single cell, to avoid dependence on cell boundaries.
         constexpr int N=8;
         std::array<unsigned,N*N*N> bins{};
-        auto idx=[](int x,int y,int z){return (z*N+y)*N+x;};
-        auto cell=[](double v){return std::clamp(int(v*N),0,N-1);};
+        auto idx=[=](int x,int y,int z){return (z*N+y)*N+x;};
+        auto cell=[=](double v){return std::clamp(int(v*N),0,N-1);};
         for(P p:points){p=normalize(p);++bins[idx(cell(p.x),cell(p.y),cell(p.z))];}
         auto mass=[&](int x,int y,int z){
             unsigned m=0;
