@@ -1,0 +1,162 @@
+#include "mesh.hpp"
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <stdexcept>
+#include <vector>
+
+namespace mesh {
+namespace {
+using Clock=std::chrono::steady_clock;
+constexpr std::uint64_t maxTriangles=5000000;
+constexpr size_t maxBytes=256ull*1024*1024;
+struct P { double x=0,y=0,z=0; };
+P operator-(P a,P b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
+P cross(P a,P b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+double dot(P a,P b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+P project(P p){
+    // Identical orthographic camera to G-code; depth increases toward viewer.
+    return {.8660254038*p.x-.5*p.y,
+            .2867882182*p.x+.4967317649*p.y-.8191520443*p.z,
+            .4095760221*p.x+.7094064799*p.y+.5735764364*p.z};
+}
+bool valid(P p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z)&&
+    std::abs(p.x)<1e15&&std::abs(p.y)<1e15&&std::abs(p.z)<1e15;}
+[[noreturn]] void bad(){throw std::runtime_error("invalid or unsupported mesh");}
+void budget(Clock::time_point deadline){if(Clock::now()>deadline)throw std::runtime_error("mesh time limit");}
+uint32_t le32(const char* p){const auto* b=reinterpret_cast<const unsigned char*>(p);return uint32_t(b[0])|(uint32_t(b[1])<<8)|(uint32_t(b[2])<<16)|(uint32_t(b[3])<<24);}
+double f32(const char* p){uint32_t u=le32(p);float f;std::memcpy(&f,&u,4);return f;}
+P binaryVertex(const char* p){return {f32(p),f32(p+4),f32(p+8)};}
+bool ws(char c){return c==' '||c=='\t'||c=='\r'||c=='\n';}
+std::string_view token(std::string_view& s){
+    while(!s.empty()&&ws(s.front()))s.remove_prefix(1);
+    auto i=s.find_first_of(" \t\r\n");auto t=s.substr(0,i);
+    s.remove_prefix(t.size());return t;
+}
+double number(std::string_view s){
+    if(!s.empty()&&s.front()=='+')s.remove_prefix(1);
+    double d=0; if(s.empty())bad();
+    auto r=std::from_chars(s.data(),s.data()+s.size(),d,std::chars_format::general);
+    if(r.ec!=std::errc{}||r.ptr!=s.data()+s.size()||!std::isfinite(d))bad();
+    return d;
+}
+P point(std::string_view s){P p{number(token(s)),number(token(s)),number(token(s))};if(!valid(p))bad();return p;}
+size_t index(std::string_view t,size_t n){
+    t=t.substr(0,t.find('/'));if(!t.empty()&&t.front()=='+')t.remove_prefix(1);
+    if(t.empty())bad();long long k=0;
+    auto r=std::from_chars(t.data(),t.data()+t.size(),k);
+    if(r.ec!=std::errc{}||r.ptr!=t.data()+t.size()||k==0||k>static_cast<long long>(n)||k<-static_cast<long long>(n))bad();
+    return size_t(k>0?k-1:static_cast<long long>(n)+k);
+}
+template<class F> void lines(std::string_view s,Clock::time_point deadline,F f){
+    size_t i=0;
+    while(!s.empty()){
+        if((++i&4095)==0)budget(deadline);
+        auto n=s.find('\n');auto l=s.substr(0,n);s.remove_prefix(n==s.npos?s.size():n+1);
+        l=l.substr(0,l.find('#'));auto cmd=token(l);if(!cmd.empty())f(cmd,l);
+    }
+}
+template<class F> uint64_t walk(std::string_view bytes,Format fmt,Clock::time_point deadline,F tri){
+    uint64_t count=0;
+    auto emit=[&](P a,P b,P c){
+        if(++count>maxTriangles)throw std::runtime_error("mesh triangle limit");
+        if((count&8191)==0)budget(deadline);
+        if(!valid(a)||!valid(b)||!valid(c))bad();
+        tri(a,b,c);
+    };
+    if(fmt==Format::STL){
+        // Exact size identifies binary STL, including files with a 'solid' header.
+        if(bytes.size()>=84&&84ull+50ull*le32(bytes.data()+80)==bytes.size()){
+            const char* p=bytes.data()+84;const char* end=bytes.data()+bytes.size();
+            for(;p<end;p+=50)emit(binaryVertex(p+12),binaryVertex(p+24),binaryVertex(p+36));
+        }else{
+            // Standard line-oriented ASCII STL. No topology allocation.
+            std::array<P,3> v{};int n=0;bool facet=false;
+            lines(bytes,deadline,[&](std::string_view cmd,std::string_view rest){
+                if(cmd=="facet"){if(facet)bad();facet=true;n=0;}
+                else if(cmd=="vertex"){if(!facet||n==3)bad();v[n++]=point(rest);}
+                else if(cmd=="endfacet"){if(!facet||n!=3)bad();emit(v[0],v[1],v[2]);facet=false;}
+                else if(cmd!="solid"&&cmd!="endsolid"&&cmd!="outer"&&cmd!="endloop")bad();
+            });
+            if(facet)bad();
+        }
+    }else{
+        // OBJ stores indexed vertices; no edges, faces or texture data retained.
+        std::vector<P> vertices;vertices.reserve(std::min<size_t>(bytes.size()/32,1000000));
+        lines(bytes,deadline,[&](std::string_view cmd,std::string_view rest){
+            if(cmd=="v"){if(vertices.size()>=5000000)bad();vertices.push_back(point(rest));}
+            else if(cmd=="f"){
+                auto first=token(rest),second=token(rest);
+                if(first.empty()||second.empty())bad();
+                const P a=vertices[index(first,vertices.size())];P b=vertices[index(second,vertices.size())];
+                bool any=false;
+                for(auto t=token(rest);!t.empty();t=token(rest)){
+                    P c=vertices[index(t,vertices.size())];emit(a,b,c);b=c;any=true;
+                }
+                if(!any)bad();
+            }
+            // vt, vn, mtllib, usemtl, groups and other non-face records ignored.
+        });
+    }
+    if(!count)bad();budget(deadline);return count;
+}
+struct Bounds {
+    P lo{1e100,1e100,1e100},hi{-1e100,-1e100,-1e100};
+    void add(P p){p=project(p);lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
+        hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};}
+};
+double edge(P a,P b,double x,double y){return (b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x);}
+}
+Result render(std::string_view bytes,Format format,unsigned size){
+    if(bytes.empty()||bytes.size()>maxBytes||!size)bad();
+    const auto deadline=Clock::now()+std::chrono::seconds(8);
+    Bounds bounds;
+    auto count=walk(bytes,format,deadline,[&](P a,P b,P c){bounds.add(a);bounds.add(b);bounds.add(c);});
+    unsigned w=std::clamp(size,16u,512u);
+    // Single sample per pixel, no mesh decimation or topology reconstruction.
+    gc::Image im{w,w,std::vector<uint32_t>(size_t(w)*w,0xfff8fafc)};
+    std::vector<double> depth(im.pixels.size(),-std::numeric_limits<double>::infinity());
+    double span=std::max(bounds.hi.x-bounds.lo.x,bounds.hi.y-bounds.lo.y);
+    if(!(span>0))bad();
+    double scale=(w-1)*.86/span,cx=(bounds.hi.x+bounds.lo.x)*.5,cy=(bounds.hi.y+bounds.lo.y)*.5;
+    auto view=[&](P p){p=project(p);return P{(p.x-cx)*scale+(w-1)*.5,(p.y-cy)*scale+(w-1)*.5,p.z-bounds.lo.z};};
+    uint64_t pixels=0;
+    walk(bytes,format,deadline,[&](P a,P b,P c){
+        a=view(a);b=view(b);c=view(c);
+        double area=edge(a,b,c.x,c.y);
+        if(std::abs(area)<1e-14)return;
+        // Two-sided: preserve open scans and inconsistent winding.
+        if(area<0){std::swap(b,c);area=-area;}
+        int x0=std::max(0,int(std::ceil(std::min({a.x,b.x,c.x})))),
+            x1=std::min(int(w)-1,int(std::floor(std::max({a.x,b.x,c.x})))),
+            y0=std::max(0,int(std::ceil(std::min({a.y,b.y,c.y})))),
+            y1=std::min(int(w)-1,int(std::floor(std::max({a.y,b.y,c.y}))));
+        if(x0>x1||y0>y1)return;
+        double inv=1/area;uint32_t color=0;
+        for(int y=y0;y<=y1;++y){
+            for(int x=x0;x<=x1;++x){
+                if((++pixels&65535)==0)budget(deadline);
+                double wa=edge(b,c,x,y),wb=edge(c,a,x,y),wc=edge(a,b,x,y);
+                if(wa<-1e-9||wb<-1e-9||wc<-1e-9)continue;
+                double z=(wa*a.z+wb*b.z+wc*c.z)*inv;
+                size_t i=size_t(y)*w+x;if(z<=depth[i])continue;
+                if(!color){
+                    // Calculate lighting only after a visible pixel passes depth test.
+                    P ab=b-a,ac=c-a;ab.z*=scale;ac.z*=scale;
+                    P n=cross(ab,ac);double len=std::sqrt(dot(n,n));
+                    double light=len>0?std::clamp(dot(n,P{-.45,-.55,.704})/len,0.,1.):0.;
+                    double f=.48+.50*light;
+                    color=0xff000000u|(uint32_t(248*f)<<16)|(uint32_t(239*f)<<8)|uint32_t(221*f);
+                }
+                depth[i]=z;im.pixels[i]=color;
+            }
+        }
+    });
+    if(!pixels||std::none_of(depth.begin(),depth.end(),[](double x){return std::isfinite(x);}))bad();
+    return {std::move(im),count};
+}
+}
