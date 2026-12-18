@@ -13,6 +13,16 @@ int main(){try{
     check(!reset.unsupported&&reset.total==30&&std::abs(reset.lines.back().q.z+10)<1e-8,"G10 rotary zero preserves physical angle");
     auto col=gc::parse("G90 G21\nG10 L20 P0 A0\nG0 X0 Y100 Z10\nG1 Y0 A360\nG10 L20 P0 A0\nG1 Y100 A360\n");
     check(!col.unsupported&&col.total==120&&std::abs(col.lines[29].q.y-50)<1e-8&&std::abs(col.lines[29].q.z+10)<1e-8,"longitudinal Y rotary inference");
+    auto shortY=gc::parse("G0 X0.0005 Y0 Z100\nG1 Y2 A90\n");
+    check(shortY.total==15&&std::abs(shortY.lines.back().q.y-2)<1e-8&&std::abs(shortY.lines.back().q.x+100)<1e-8,"short Y rotary path with rounding");
+    auto shortX=gc::parse("G0 X0 Y0 Z100\nG1 X2 A90\n");
+    check(shortX.total==15&&std::abs(shortX.lines.back().q.x-2)<1e-8&&std::abs(shortX.lines.back().q.y-100)<1e-8,"X rotary path");
+    auto mixed=gc::parse("G0 X0 Y0 Z10\nG1 Y20 A90\nG1 X2\n");
+    check(std::abs(mixed.lines.back().q.x-2)<1e-8,"mixed XY keeps X default");
+    auto indexed=gc::parse("G0 X0 Y0 Z10 A90\nG1 Y5\n");
+    check(indexed.rotary&&std::abs(indexed.lines.back().q.x+10)<1e-8&&std::abs(indexed.lines.back().q.y-5)<1e-8,"indexed Y rotary path");
+    auto offsets=gc::parse("G0 X0 Y0 Z10\nG1 X1 A90\nG10 L20 P0 A0\nG92 A45\nG92.1\nG1 X2 A90\n");
+    check(!offsets.unsupported&&offsets.total==30&&std::abs(offsets.lines.back().q.z+10)<1e-8,"G92.1 preserves G10 work offset");
     check(gc::parse("G10 L20 P1 X0\nG0 X0\nG1 X10\n").unsupported,"other G10 remains unsupported");
     auto q=gc::parse("G20 G91\nG0 X0 Y0\nG1 X1\nY1\n");check(q.total==2&&std::abs(q.lines.back().q.y-25.4)<1e-8,"inch incremental");
     auto d=gc::parse("G0 Z20\nG81 X1 Y2 Z-5 R1\nX5 Y7\nG80\n");check(d.total==2&&d.minZ==-5,"drill");
@@ -23,3 +33,4 @@ int main(){try{
     check(gc::parse("G0 X0\nG1 X#1\n").unsupported,"macro");
     std::cout<<"Core tests passed\n";return 0;
 }catch(std::exception const& e){std::cerr<<e.what()<<'\n';return 1;}}
+

@@ -38,14 +38,16 @@ Words words(std::string_view line) {
 }
 struct Builder {
     Path result; std::uint64_t rng=0x9e3779b97f4a7c15ULL; Clock::time_point deadline=Clock::now()+std::chrono::seconds(4);
-    bool aboutY=false, rotating=false;
-    double minY=0,maxY=0,maxAbsX=0,maxAbsZ=0;
+    bool aboutY=false;
+    double minY=0,maxY=0,maxAbsX=0;
     explicit Builder(bool y=false):aboutY(y){result.lines.reserve(4096);}
-    bool inferY() const {return rotating && maxAbsX<1e-4 && maxY-minY>std::max(1.0,2*maxAbsZ);}
-    void observe(Point p,Point q){if(std::abs(p.a-q.a)<1e-9)return;
-        if(!rotating){minY=std::min(p.y,q.y);maxY=std::max(p.y,q.y);rotating=true;}
+    // The stationary transverse coordinate identifies the rotary spindle axis.
+    // If both axes move, or neither identifies a length, keep the X default.
+    bool inferY() const {constexpr double tol=0.001;return result.rotary && maxAbsX<=tol && maxY-minY>tol;}
+    void observe(Point p,Point q){
+        if(result.total==1){minY=std::min(p.y,q.y);maxY=std::max(p.y,q.y);}
         minY=std::min({minY,p.y,q.y});maxY=std::max({maxY,p.y,q.y});
-        maxAbsX=std::max({maxAbsX,std::abs(p.x),std::abs(q.x)});maxAbsZ=std::max({maxAbsZ,std::abs(p.z),std::abs(q.z)});
+        maxAbsX=std::max({maxAbsX,std::abs(p.x),std::abs(q.x)});
     }
     void check(){if(Clock::now()>deadline)throw std::runtime_error("time limit");}
     void add(Point p,Point q){
@@ -89,13 +91,13 @@ struct Builder {
 }
 static Path parseImpl(std::string_view text,bool aboutY,bool& inferredY){
     if(text.size()>64ull*1024*1024)throw std::runtime_error("file too large");
-    Builder b(aboutY),vertical(aboutY);Point p{},off{};bool known=false,absolute=true,centerAbs=false;double unit=1;int motion=0,plane=17;int work=0;
+    Builder b(aboutY),vertical(aboutY);Point p{},off{};bool known=false,absolute=true,centerAbs=false;double unit=1,wcsA=0;int motion=0,plane=17;int work=0;
     bool cycle=false,cycleInitial=true; double cycleZ=0,cycleR=0,initialZ=0; bool hasZ=false,hasR=false;
     size_t cursor=0,count=0;
     while(cursor<text.size()){
         if((++count&1023)==0)b.check(); auto end=text.find('\n',cursor);if(end==std::string_view::npos)end=text.size();auto line=text.substr(cursor,end-cursor);cursor=end+1;
         if(line.size()>65536)throw std::runtime_error("line too large"); auto w=words(line);if(w.bad||w.any('B')||w.any('C')||w.any('E')){b.result.unsupported=true;break;}
-        bool ignore=false,reset=false,cycleStart=false,nonmodal=false;
+        bool ignore=false,reset=false,resetAWork=false,cycleStart=false,nonmodal=false;
         for(double m:w.m){if(m==2||m==30)ignore=true; if(m==98||m==99||m==97)b.result.unsupported=true;}
         if(b.result.unsupported)break;
         for(double g:w.g){
@@ -107,7 +109,7 @@ static Path parseImpl(std::string_view text,bool aboutY,bool& inferredY){
             else if(g==92)reset=true;else if(g==92.1){off={};nonmodal=true;}
             else if(g==54||g==55||g==56||g==57||g==58||g==59){if(work&&work!=int(g))b.result.unsupported=true;work=int(g);}
             else if(g==53||g==28||g==30){known=false;nonmodal=true;}
-            else if(g==10){if(w.any('L')&&w.get('L')==20&&w.any('P')&&w.get('P')==0&&w.any('A')&&!w.any('X')&&!w.any('Y')&&!w.any('Z')){reset=true;}else b.result.unsupported=true;}
+            else if(g==10){if(w.any('L')&&w.get('L')==20&&w.any('P')&&w.get('P')==0&&w.any('A')&&!w.any('X')&&!w.any('Y')&&!w.any('Z')){resetAWork=true;}else b.result.unsupported=true;}
             else if(g==4||g==43||g==49||g==40||g==41||g==42||g==61||g==64||g==93||g==94||g==95||g==96||g==97){if(g==4)nonmodal=true;if(g==41||g==42)b.result.unsupported=true;}
             else if(g==80){cycle=false;motion=-1;nonmodal=true;}
             else if(g==81||g==82||g==83){if(!cycle){initialZ=p.z;hasZ=hasR=false;}cycle=true;cycleStart=true;motion=int(g);}
@@ -116,10 +118,11 @@ static Path parseImpl(std::string_view text,bool aboutY,bool& inferredY){
         }
         if(b.result.unsupported)break;if(ignore)break;
         bool xyz=w.any('X')||w.any('Y')||w.any('Z')||w.any('A');
-        if(reset){if(w.any('X'))off.x=p.x-w.get('X')*unit;if(w.any('Y'))off.y=p.y-w.get('Y')*unit;if(w.any('Z'))off.z=p.z-w.get('Z')*unit;if(w.any('A'))off.a=p.a-w.get('A');continue;}
+        if(resetAWork){if(reset){b.result.unsupported=true;break;}wcsA=p.a-off.a-w.get('A');continue;}
+        if(reset){if(w.any('X'))off.x=p.x-w.get('X')*unit;if(w.any('Y'))off.y=p.y-w.get('Y')*unit;if(w.any('Z'))off.z=p.z-w.get('Z')*unit;if(w.any('A'))off.a=p.a-wcsA-w.get('A');continue;}
         if(nonmodal)continue;
         Point q=p;auto set=[&](char c,double& value,double offset,double scale){if(w.any(c))value=absolute?w.get(c)*scale+offset:value+w.get(c)*scale;};
-        set('X',q.x,off.x,unit);set('Y',q.y,off.y,unit);set('Z',q.z,off.z,unit);set('A',q.a,off.a,1);
+        set('X',q.x,off.x,unit);set('Y',q.y,off.y,unit);set('Z',q.z,off.z,unit);set('A',q.a,wcsA+off.a,1);
         if(std::max({std::abs(q.x),std::abs(q.y),std::abs(q.z),std::abs(q.a)})>coordLimit)throw std::runtime_error("coordinate limit");
         if(cycle&&(xyz||cycleStart)){
             if(!absolute||plane!=17||w.any('A')||w.any('L')){b.result.unsupported=true;break;}
@@ -157,3 +160,4 @@ Image render(const Path& path,unsigned size){
     for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x){unsigned r=0,g=0,b=0;for(unsigned j=0;j<ss;++j)for(unsigned i=0;i<ss;++i){auto c=pix[size_t(y*ss+j)*W+x*ss+i];r+=(c>>16)&255;g+=(c>>8)&255;b+=c&255;}im.pixels[size_t(y)*w+x]=0xff000000|((r/4)<<16)|((g/4)<<8)|(b/4);}return im;
 }
 }
+
