@@ -18,7 +18,9 @@ struct P { double x=0,y=0,z=0; };
 P operator-(P a,P b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
 P cross(P a,P b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 double dot(P a,P b){return a.x*b.x+a.y*b.y+a.z*b.z;}
-P project(P p){
+P project(P p,int camera=0){
+    if(camera==1){p.x=-p.x;p.y=-p.y;}
+    if(camera==2)return {.8660254038*p.x-.5*p.y,-.2867882182*p.x-.4967317649*p.y-.8191520443*p.z,.4095760221*p.x+.7094064799*p.y-.5735764364*p.z};
     // Identical orthographic camera to G-code; depth increases toward viewer.
     return {.8660254038*p.x-.5*p.y,
             .2867882182*p.x+.4967317649*p.y-.8191520443*p.z,
@@ -106,24 +108,18 @@ template<class F> uint64_t walk(std::string_view bytes,Format fmt,Clock::time_po
 }
 struct Bounds {
     P lo{1e100,1e100,1e100},hi{-1e100,-1e100,-1e100};
-    void add(P p){p=project(p);lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
+    void add(P p){lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
         hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};}
 };
 double edge(P a,P b,double x,double y){return (b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x);}
-}
-Result render(std::string_view bytes,Format format,unsigned size){
-    if(bytes.empty()||bytes.size()>maxBytes||!size)bad();
-    const auto deadline=Clock::now()+std::chrono::seconds(8);
-    Bounds bounds;
-    auto count=walk(bytes,format,deadline,[&](P a,P b,P c){bounds.add(a);bounds.add(b);bounds.add(c);});
-    unsigned w=std::clamp(size,16u,512u);
+gc::Image draw(std::string_view bytes,Format format,unsigned w,Clock::time_point deadline,const Bounds& bounds,int camera){
     // Single sample per pixel, no mesh decimation or topology reconstruction.
     gc::Image im{w,w,std::vector<uint32_t>(size_t(w)*w,0xfff8fafc)};
     std::vector<double> depth(im.pixels.size(),-std::numeric_limits<double>::infinity());
     double span=std::max(bounds.hi.x-bounds.lo.x,bounds.hi.y-bounds.lo.y);
     if(!(span>0))bad();
     double scale=(w-1)*.86/span,cx=(bounds.hi.x+bounds.lo.x)*.5,cy=(bounds.hi.y+bounds.lo.y)*.5;
-    auto view=[&](P p){p=project(p);return P{(p.x-cx)*scale+(w-1)*.5,(p.y-cy)*scale+(w-1)*.5,p.z-bounds.lo.z};};
+    auto view=[&](P p){p=project(p,camera);return P{(p.x-cx)*scale+(w-1)*.5,(p.y-cy)*scale+(w-1)*.5,p.z-bounds.lo.z};};
     uint64_t pixels=0;
     walk(bytes,format,deadline,[&](P a,P b,P c){
         a=view(a);b=view(b);c=view(c);
@@ -157,6 +153,47 @@ Result render(std::string_view bytes,Format format,unsigned size){
         }
     });
     if(!pixels||std::none_of(depth.begin(),depth.end(),[](double x){return std::isfinite(x);}))bad();
-    return {std::move(im),count};
+    return im;
+}
+// Measure detail inside the visible surface, not the silhouette against the background.
+double detail(const gc::Image& im){
+    auto fg=[](uint32_t p){return p!=0xfff8fafc;};
+    auto gray=[](uint32_t p){return int((p>>16)&255);};
+    double sum=0;uint64_t n=0;
+    for(unsigned y=1;y+1<im.height;++y)for(unsigned x=1;x+1<im.width;++x){
+        auto i=size_t(y)*im.width+x;auto c=im.pixels[i];
+        if(!fg(c)||!fg(im.pixels[i-1])||!fg(im.pixels[i+1])||!fg(im.pixels[i-im.width])||!fg(im.pixels[i+im.width]))continue;
+        sum+=std::min(40,std::abs(gray(c)-gray(im.pixels[i+1])));
+        sum+=std::min(40,std::abs(gray(c)-gray(im.pixels[i+im.width])));
+        n+=2;
+    }
+    return n?sum/n:0;
+}
+}
+Result render(std::string_view bytes,Format format,unsigned size){
+    if(bytes.empty()||bytes.size()>maxBytes||!size)bad();
+    const auto deadline=Clock::now()+std::chrono::seconds(8);
+    Bounds world,views[3];
+    auto add=[&](P p){world.add(p);views[0].add(project(p,0));views[1].add(project(p,1));views[2].add(project(p,2));};
+    auto count=walk(bytes,format,deadline,[&](P a,P b,P c){add(a);add(b);add(c);});
+    unsigned w=std::clamp(size,16u,512u);
+    auto im=draw(bytes,format,w,deadline,views[0],0);
+    // Flat solids often have a detailed face and a plain backing. Keep the usual
+    // camera for volumetric objects and for zero-thickness surfaces.
+    P ext=world.hi-world.lo;
+    std::array<double,3> dims{ext.x,ext.y,ext.z};
+    auto order=dims;std::sort(order.begin(),order.end());
+    int selected=0;
+    if(order[0]>order[2]*1e-8&&order[0]<order[1]*.45){
+        int axis=int(std::min_element(dims.begin(),dims.end())-dims.begin());
+        int candidate=axis==2?2:1;
+        try{
+            auto other=draw(bytes,format,w,deadline,views[candidate],candidate);
+            if(detail(other)>detail(im)*1.20+.12){im=std::move(other);selected=candidate;}
+        }catch(std::runtime_error const&){
+            // Preserve a valid primary image if optional rendering runs out of budget.
+        }
+    }
+    return {std::move(im),count,selected};
 }
 }

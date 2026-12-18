@@ -26,6 +26,34 @@ int main(){
     auto quad=render("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n",Format::OBJ,256);
     check(quad.triangles==2,"quad triangulation");
     try{render("v 0 0 0\nf 1 2 3\n",Format::OBJ,128);throw 0;}catch(std::runtime_error const&){}
+    // Thin plaques: the +Z side is planar; a tessellated relief is on -Z.
+    auto plaque=[](bool vertical,bool reversed){
+        std::string s;double sign=reversed?-1:1;
+        auto v=[&](double x,double y,double z){
+            z*=sign;
+            if(vertical)std::swap(y,z);
+            s+="v "+std::to_string(x)+" "+std::to_string(y)+" "+std::to_string(z)+"\n";
+        };
+        v(0,0,1);v(20,0,1);v(20,20,1);v(0,20,1);
+        s+="f 1 2 3 4\n";
+        for(int y=0;y<=10;++y)for(int x=0;x<=10;++x)
+            v(2*x,2*y,-1+.7*std::sin(x*.9)*std::sin(y*.8));
+        for(int y=0;y<10;++y)for(int x=0;x<10;++x){
+            int i=5+11*y+x;
+            s+="f "+std::to_string(i)+" "+std::to_string(i+1)+" "+std::to_string(i+12)+" "+std::to_string(i+11)+"\n";
+        }
+        // Rim closes the gap to the planar backing.
+        for(int i=0;i<10;++i){
+            s+="f 1 "+std::to_string(5+i)+" "+std::to_string(6+i)+"\n";
+            s+="f 4 "+std::to_string(115+i)+" "+std::to_string(116+i)+"\n";
+            s+="f 1 "+std::to_string(5+11*i)+" "+std::to_string(16+11*i)+"\n";
+            s+="f 2 "+std::to_string(15+11*i)+" "+std::to_string(26+11*i)+"\n";
+        }
+        return s;
+    };
+    check(render(plaque(false,false),Format::OBJ,256).camera==2,"relief under horizontal plaque");
+    check(render(plaque(true,false),Format::OBJ,256).camera==1,"relief behind vertical plaque");
+    check(render(plaque(false,true),Format::OBJ,256).camera==0,"keep detailed upper face");
     for(int n:{71,224,707,1000}){
         unsigned count=2u*n*n;
         std::string s(80,'\0');s.replace(0,5,"solid");put(s,count);s.reserve(84ull+50ull*count);
