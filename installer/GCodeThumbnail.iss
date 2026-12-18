@@ -25,9 +25,15 @@ SetupLogging=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 
+[CustomMessages]
+english.FullInstall=Full installation
+italian.FullInstall=Installazione completa
+english.CustomInstall=Custom installation
+italian.CustomInstall=Installazione personalizzata
+
 [Types]
-Name: "full"; Description: "{cm:FullInstallation}"
-Name: "custom"; Description: "{cm:CustomInstallation}"; Flags: iscustom
+Name: "full"; Description: "{cm:FullInstall}"
+Name: "custom"; Description: "{cm:CustomInstall}"; Flags: iscustom
 
 [Components]
 Name: "gcode"; Description: "G-code (NC, TAP, NGC, GCODE)"; Types: full
