@@ -37,6 +37,6 @@ jobs:
         run: ./installer/smoke-test.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: CNC-Thumbnails-Setup-0.2.0-x64
-          path: setup-output/CNC-Thumbnails-Setup-0.2.0-x64.exe
+          name: CNC-Thumbnails-Setup-0.2.1-x64
+          path: setup-output/CNC-Thumbnails-Setup-0.2.1-x64.exe
           if-no-files-found: error

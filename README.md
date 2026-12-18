@@ -10,6 +10,10 @@ Built for CNC workshops, makers, sculptors and anyone who needs to recognise mac
 
 > This is a GitHub Actions beta artifact. Sign in to GitHub to download; the artifact expires on 18 March 2027. The installer is unsigned and may trigger Windows SmartScreen. A permanent public release has not yet been published.
 
+## Upcoming beta v0.2.1
+
+The installer now asks before replacing an existing thumbnail handler, separately for each conflicting extension. No is the default. On approval, it saves the previous registration and restores it on uninstall if CNC Thumbnails still owns the value. Shared ProgIDs are deliberately left untouched if replacement could affect another extension. Machine and current installing user's registrations are checked; other user profiles or applications that re-register their handlers may need separate attention. Default opening associations are never changed. Silent installation preserves existing providers unless explicitly given `/FORCETHUMBNAILS=1`. The current verified download above remains v0.2.0 until the new build is validated.
+
 ## Features
 
 | File formats | Thumbnail |
@@ -64,6 +68,8 @@ The repository is publicly visible, but an explicit software license has not yet
 ---
 
 ## Documentazione italiana
+
+**Novita v0.2.1 (in collaudo):** il setup chiede per ciascuna estensione in conflitto se sostituire il gestore esistente. No e la scelta predefinita. Se si accetta, conserva la registrazione precedente e la ripristina alla disinstallazione, salvo modifiche successive di altre applicazioni. Non sostituisce ProgID condivisi con altre estensioni. Non modifica il programma di apertura. Il download verificato resta v0.2.0 fino alla verifica della nuova build.
 
 **CNC Thumbnails v0.2.0 (beta)** — Miniature native per G-code, STL e OBJ in Esplora file. [Scarica il pacchetto di prova](https://github.com/dannab/GCodeThumbnail/actions/runs/50324612274/artifacts/17238414890).
 
