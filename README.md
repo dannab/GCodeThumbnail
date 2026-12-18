@@ -1,8 +1,8 @@
-# GCodeThumbnail — 0.1.0 (prototipo)
+# CNC Thumbnails — 0.2.0 (beta)
 
-Estensione nativa Windows 10/11 x64 per mostrare il percorso utensile CNC nelle miniature di Esplora file. Non è un visualizzatore interattivo, non esegue G-code e non modifica i file sorgente. Nessuna libreria esterna o servizio residente; Windows gestisce la cache. Implementazione indipendente (non usa codice di SlimFigUI).
+Tre estensioni native Windows 10/11 x64 per mostrare nelle miniature di Esplora file il percorso utensile CNC e i modelli STL/OBJ. Un solo setup, DLL indipendenti. Non è un visualizzatore interattivo, non esegue G-code e non modifica i file sorgente. Nessuna libreria esterna o servizio residente; Windows gestisce la cache. Implementazione indipendente (non usa codice di SlimFigUI).
 
-## Aspetto
+## Aspetto G-code
 
 Proiezione assonometrica, fondo chiaro, linee blu con Z più profonda più scura; rapidi G0 esclusi dal disegno e dall'inquadratura. Inquadratura basata sui percorsi di lavoro. Per leggibilità, i G1 esclusivamente verticali sono esclusi quando ci sono altri percorsi di lavoro; vengono mantenuti nei programmi di sola foratura/discesa e per i cicli G81–G83 espliciti. Un file misto con fori programmati solo tramite G1 può quindi perdere alcuni fori in anteprima. I restanti movimenti G1, compresi quelli in aria, non sono distinti dai tagli effettivi. Nessun modello di materiale o utensile. I file grandi vengono campionati senza alterare l'ingombro globale calcolato.
 
@@ -15,6 +15,10 @@ Proiezione assonometrica, fondo chiaro, linee blu con Z più profonda più scura
 - I comandi G non riconosciuti, più sistemi di lavoro nel file, macro e sottoprogrammi rilevati fanno fallire la miniatura invece di inventare geometria. Alcuni codici M vengono ignorati (non è un interprete completo). Le estensioni di file non garantiscono la compatibilità. G-code di stampa 3D con E non supportato.
 - Limiti: 64 MiB input, 150.000 segmenti conservati (campionamento deterministico), 4 milioni di segmenti elaborati, bitmap fino a 512 px. Budget lettura 3 s, parsing 4 s per passata (fino a due passate per individuare l'asse Y) e rendering 3 s (cooperativi; una lettura bloccante non può essere interrotta da questi controlli). Oltre i limiti si restituisce un errore, quindi Explorer mostra l'icona normale. Non usare l'anteprima per verificare la sicurezza del programma CNC.
 
+## STL e OBJ
+
+Rendering diretto CPU senza decimazione, texture, contorni o GPU. Materiale avorio, proiezione assonometrica, Z-buffer, vista a due lati. La selezione automatica della vista usa la densità dei triangoli, con confronto del dettaglio visibile come fallback sui bassorilievi ambigui. Il criterio è euristico: non garantisce il fronte artistico. STL ASCII/binario, OBJ triangoli e poligoni convessi; texture e materiali ignorati. Limiti sperimentali: 256 MiB, 5 milioni di triangoli, 512 px, budget rendering 8 s. Vedi docs/MESH.md.
+
 ## Compilazione
 
 Da Visual Studio 2022 (Desktop development with C++, Windows SDK) / terminale PowerShell con CMake:
@@ -25,15 +29,15 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Il progetto contiene una GitHub Action che compila su Windows, esegue i test e crea l'artefatto ZIP `GCodeThumbnail-Windows-x64`. Il test COM carica la DLL e richiede una bitmap, ma non prova la registrazione in Esplora file. Per il momento sono stati eseguiti soltanto i test portabili del core su Linux; DLL, installer e integrazione Explorer da collaudare su Windows.
+GitHub Actions compila le tre DLL, esegue i cinque test core/COM, il benchmark mesh e il test automatico di installazione, disinstallazione e rispetto delle associazioni esistenti. L'uso reale in Explorer deve essere collaudato sui PC destinatari.
 
 ## Installazione guidata (consigliata)
 
-Scaricare l'artefatto `GCodeThumbnail-Setup-0.1.0-x64` da GitHub Actions, estrarre l'EXE e avviarlo. La procedura guidata in italiano o inglese richiede i privilegi di amministratore, installa la DLL in Program Files e registra le miniature. Non richiede PowerShell, Visual Studio, connessione Internet o servizi aggiuntivi. Compatibile con Windows 10/11 x64 (non ARM64). Il setup non è firmato digitalmente: Windows potrebbe mostrare un avviso SmartScreen. Distribuire solo il file ottenuto dalla propria build verificata.
+Scaricare l'artefatto `CNC-Thumbnails-Setup-0.2.0-x64` da GitHub Actions, estrarre l'EXE e avviarlo. Installazione guidata in italiano o inglese; selezione G-code, STL e OBJ (tutti selezionati per impostazione iniziale). Richiede privilegi di amministratore, non richiede PowerShell, Visual Studio, connessione Internet o servizi aggiuntivi. Compatibile con Windows 10/11 x64. Il setup non è firmato digitalmente: Windows potrebbe mostrare un avviso SmartScreen. Distribuire solo il setup ottenuto dalla propria build verificata.
 
-Per rimuoverlo: Impostazioni di Windows > App > GCodeThumbnail > Disinstalla. Il setup non cambia il programma predefinito per aprire i G-code. Conserva altri provider rilevati nelle associazioni della macchina e dell'utente di installazione; eventuali configurazioni di altri profili utente possono prevalere. Se la DLL è già in uso, può essere necessario un riavvio. La cache delle miniature non viene cancellata.
+Per rimuoverlo: Impostazioni di Windows > App > CNC Thumbnails > Disinstalla. Il setup mantiene la cartella Program Files\GCodeThumbnail e il CLSID G-code precedente, non cambia i programmi predefiniti e conserva eventuali altri gestori di miniature rilevati. Se STL/OBJ sono già gestiti da un altro provider, le relative associazioni vengono saltate; eventuali configurazioni di altri profili possono prevalere. Per cambiare la selezione di componenti di una installazione precedente, disinstallare prima e reinstallare. Se la DLL è in uso può essere necessario un riavvio. La cache non viene cancellata automaticamente.
 
-## Installazione manuale (alternativa, dopo build Windows riuscita)
+## Installazione manuale legacy (solo G-code da sorgenti)
 
 Estrarre il pacchetto in una cartella. In una PowerShell **64 bit avviata come amministratore**, dalla cartella estratta:
 
@@ -52,6 +56,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1
 Lo script elimina le registrazioni del nostro provider e la DLL; non cancella le associazioni di apertura e non svuota automaticamente la cache. Se la DLL è in uso, riavviare e rimuoverla come indicato dallo script. Non installare il prototipo direttamente sulla macchina di produzione senza prima provarlo su un PC di test.
 
 ## Test senza modificare Windows
+
+`mesh-render.exe input.stl output.bmp --density` (anche OBJ) genera una miniatura con la modalità usata dalle DLL. Senza `--density` usa il confronto del dettaglio.
 
 `gct-render.exe examples\01-pocket.nc pocket.bmp` genera una bitmap con lo stesso motore usato dal provider. Può essere usato anche sui file reali prima di installare l'estensione. Il core e il CLI sono compilabili su Linux tramite CMake.
 

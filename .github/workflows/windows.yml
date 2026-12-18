@@ -13,15 +13,17 @@ jobs:
         run: cmake --build build --config Release --parallel
       - name: Tests
         run: ctest --test-dir build -C Release --output-on-failure
-      - name: Package
+      - name: Mesh benchmark (verbose)
+        run: ctest --test-dir build -C Release -R "^mesh$" -V
+      - name: Package diagnostic tools
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist | Out-Null
-          Copy-Item build/Release/GCodeThumbnail.dll, build/Release/gct-render.exe, install.ps1, uninstall.ps1, README.md -Destination dist
+          Copy-Item build/Release/GCodeThumbnail.dll, build/Release/STLThumbnail.dll, build/Release/OBJThumbnail.dll, build/Release/gct-render.exe, build/Release/mesh-render.exe, README.md, docs/MESH.md -Destination dist
           Copy-Item examples -Destination dist -Recurse
       - uses: actions/upload-artifact@v4
         with:
-          name: GCodeThumbnail-Windows-x64
+          name: CNC-Thumbnails-Diagnostics-x64
           path: dist/
       - name: Build graphical installer
         shell: pwsh
@@ -35,6 +37,6 @@ jobs:
         run: ./installer/smoke-test.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: GCodeThumbnail-Setup-0.1.0-x64
-          path: setup-output/GCodeThumbnail-Setup-0.1.0-x64.exe
+          name: CNC-Thumbnails-Setup-0.2.0-x64
+          path: setup-output/CNC-Thumbnails-Setup-0.2.0-x64.exe
           if-no-files-found: error
