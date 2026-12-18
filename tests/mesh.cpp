@@ -54,6 +54,13 @@ int main(){
     check(render(plaque(false,false),Format::OBJ,256).camera==2,"relief under horizontal plaque");
     check(render(plaque(true,false),Format::OBJ,256).camera==1,"relief behind vertical plaque");
     check(render(plaque(false,true),Format::OBJ,256).camera==0,"keep detailed upper face");
+    auto d=render(plaque(false,false),Format::OBJ,256,ViewMode::Density);
+    check(d.densitySelected&&d.camera==2,"density detects lower detailed face");
+    d=render(plaque(true,false),Format::OBJ,256,ViewMode::Density);
+    check(d.densitySelected&&d.camera==1,"density detects rear detailed face");
+    d=render(plaque(false,true),Format::OBJ,256,ViewMode::Density);
+    check(d.densitySelected&&d.camera==0,"density detects upper detailed face");
+    check(!render("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",Format::OBJ,128,ViewMode::Density).densitySelected,"sparse input falls back");
     for(int n:{71,224,707,1000}){
         unsigned count=2u*n*n;
         std::string s(80,'\0');s.replace(0,5,"solid");put(s,count);s.reserve(84ull+50ull*count);
@@ -62,6 +69,11 @@ int main(){
         double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
         check(r.triangles==count&&r.image.pixels==quad.image.pixels,"dense planar mesh matches two triangles");
         std::cout<<count<<" triangles: "<<ms<<" ms (in-memory binary STL)\n";
+        t=std::chrono::steady_clock::now();
+        auto dr=render(s,Format::STL,256,ViewMode::Density);
+        ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
+        check(!dr.densitySelected&&dr.image.pixels==quad.image.pixels,"uniform planar mesh falls back");
+        std::cout<<count<<" triangles: "<<ms<<" ms (density mode, in-memory binary STL)\n";
     }
     std::cout<<"mesh tests passed\n";
 }

@@ -19,8 +19,8 @@ P operator-(P a,P b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
 P cross(P a,P b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 double dot(P a,P b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 P project(P p,int camera=0){
-    if(camera==1){p.x=-p.x;p.y=-p.y;}
-    if(camera==2)return {.8660254038*p.x-.5*p.y,-.2867882182*p.x-.4967317649*p.y-.8191520443*p.z,.4095760221*p.x+.7094064799*p.y-.5735764364*p.z};
+    if(camera==1||camera==3){p.x=-p.x;p.y=-p.y;}
+    if(camera==2||camera==3)return {.8660254038*p.x-.5*p.y,-.2867882182*p.x-.4967317649*p.y-.8191520443*p.z,.4095760221*p.x+.7094064799*p.y-.5735764364*p.z};
     // Identical orthographic camera to G-code; depth increases toward viewer.
     return {.8660254038*p.x-.5*p.y,
             .2867882182*p.x+.4967317649*p.y-.8191520443*p.z,
@@ -169,14 +169,96 @@ double detail(const gc::Image& im){
     }
     return n?sum/n:0;
 }
+
+// Bounded deterministic sample of triangle centroids, independent of file order.
+// Reservoir sampling needs no topology and does not discard triangles from rendering.
+struct Interest {
+    static constexpr size_t capacity=8192;
+    std::vector<P> points;
+    uint64_t seen=0;
+    uint32_t rng=0x9e3779b9u;
+    void add(P a,P b,P c){
+        // Do not count zero-area triangles as detail.
+        P n=cross(b-a,c-a);if(dot(n,n)<=0)return;
+        ++seen;
+        size_t slot=points.size();
+        if(slot==capacity){
+            rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;
+            slot=size_t(uint64_t(rng)%seen);
+            if(slot>=capacity)return;
+        }
+        P p{(a.x+b.x+c.x)/3,(a.y+b.y+c.y)/3,(a.z+b.z+c.z)/3};
+        if(slot==points.size())points.push_back(p);else points[slot]=p;
+    }
+    int camera(const Bounds& world)const{
+        if(points.size()<32)return -1;
+        P e=world.hi-world.lo;
+        std::array<double,3> dims{e.x,e.y,e.z};
+        auto order=dims;std::sort(order.begin(),order.end());
+        if(!(order[2]>0))return -1;
+        auto normalize=[&](P p){
+            P q=p-world.lo;
+            return P{e.x>order[2]*1e-8?q.x/e.x:.5,
+                     e.y>order[2]*1e-8?q.y/e.y:.5,
+                     e.z>order[2]*1e-8?q.z/e.z:.5};
+        };
+        // For a plaque the whole densely tessellated side is the region of interest.
+        if(order[0]>order[2]*1e-8&&order[0]<order[1]*.45){
+            int axis=int(std::min_element(dims.begin(),dims.end())-dims.begin());
+            unsigned low=0,high=0;
+            for(P p:points){p=normalize(p);double q=axis==0?p.x:axis==1?p.y:p.z;
+                if(q<.4)++low;else if(q>.6)++high;}
+            if(std::max(low,high)<points.size()*.35||std::max(low,high)<1.6*std::min(low,high))return -1;
+            return high>low?0:axis==2?2:1;
+        }
+        // Coarse 8^3 grid. Find the strongest neighborhood (3^3 cells)
+        // rather than a single cell, to avoid dependence on cell boundaries.
+        constexpr int N=8;
+        std::array<unsigned,N*N*N> bins{};
+        auto idx=[](int x,int y,int z){return (z*N+y)*N+x;};
+        auto cell=[](double v){return std::clamp(int(v*N),0,N-1);};
+        for(P p:points){p=normalize(p);++bins[idx(cell(p.x),cell(p.y),cell(p.z))];}
+        auto mass=[&](int x,int y,int z){
+            unsigned m=0;
+            for(int k=std::max(0,z-1);k<=std::min(N-1,z+1);++k)
+            for(int j=std::max(0,y-1);j<=std::min(N-1,y+1);++j)
+            for(int i=std::max(0,x-1);i<=std::min(N-1,x+1);++i)m+=bins[idx(i,j,k)];
+            return m;
+        };
+        unsigned best=0;int bx=0,by=0,bz=0;
+        for(int z=0;z<N;++z)for(int y=0;y<N;++y)for(int x=0;x<N;++x){
+            auto m=mass(x,y,z);if(m>best){best=m;bx=x;by=y;bz=z;}
+        }
+        if(best<points.size()*.12||best<1.6*mass(N-1-bx,N-1-by,N-1-bz))return -1;
+        P c{};unsigned n=0;
+        for(P p:points){
+            P q=normalize(p);
+            if(std::abs(cell(q.x)-bx)>1||std::abs(cell(q.y)-by)>1||std::abs(cell(q.z)-bz)>1)continue;
+            c.x+=q.x-.5;c.y+=q.y-.5;c.z+=q.z-.5;++n;
+        }
+        if(!n)return -1;
+        c={c.x/n,c.y/n,c.z/n};
+        if(dot(c,c)<.04)return -1;
+        // The same four fixed isometric cameras; never crop to the cluster.
+        double score=-1e100;int selected=0;
+        for(int i=0;i<4;++i){double d=project(c,i).z;if(d>score){score=d;selected=i;}}
+        return selected;
+    }
+};
 }
-Result render(std::string_view bytes,Format format,unsigned size){
+Result render(std::string_view bytes,Format format,unsigned size,ViewMode mode){
     if(bytes.empty()||bytes.size()>maxBytes||!size)bad();
     const auto deadline=Clock::now()+std::chrono::seconds(8);
-    Bounds world,views[3];
-    auto add=[&](P p){world.add(p);views[0].add(project(p,0));views[1].add(project(p,1));views[2].add(project(p,2));};
-    auto count=walk(bytes,format,deadline,[&](P a,P b,P c){add(a);add(b);add(c);});
+    Bounds world,views[4];Interest interest;
+    const bool density=mode==ViewMode::Density;
+    if(density)interest.points.reserve(Interest::capacity);
+    auto add=[&](P p){world.add(p);views[0].add(project(p,0));views[1].add(project(p,1));views[2].add(project(p,2));if(density)views[3].add(project(p,3));};
+    auto count=walk(bytes,format,deadline,[&](P a,P b,P c){add(a);add(b);add(c);if(density)interest.add(a,b,c);});
     unsigned w=std::clamp(size,16u,512u);
+    if(density){
+        int candidate=interest.camera(world);
+        if(candidate>=0)return {draw(bytes,format,w,deadline,views[candidate],candidate),count,candidate,true};
+    }
     auto im=draw(bytes,format,w,deadline,views[0],0);
     // Flat solids often have a detailed face and a plain backing. Keep the usual
     // camera for volumetric objects and for zero-thickness surfaces.
