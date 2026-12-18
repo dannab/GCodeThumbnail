@@ -1,4 +1,71 @@
-# CNC Thumbnails — 0.2.0 (beta)
+# CNC Thumbnails
+
+**Fast, native file thumbnails for CNC toolpaths and 3D meshes in Windows File Explorer.**
+
+Built for CNC workshops, makers, sculptors and anyone who needs to recognise machining programs and 3D models without opening a CAD/CAM application.
+
+**Current beta: v0.2.0 — Windows 10 / 11 x64**
+
+[Download Windows installer (ZIP)](https://github.com/dannab/GCodeThumbnail/actions/runs/50324612274/artifacts/17238414890) · [Verified build](https://github.com/dannab/GCodeThumbnail/actions/runs/50324612274) · [Report an issue](https://github.com/dannab/GCodeThumbnail/issues)
+
+> This is a GitHub Actions beta artifact. Sign in to GitHub to download; the artifact expires on 18 March 2027. The installer is unsigned and may trigger Windows SmartScreen. A permanent public release has not yet been published.
+
+## Features
+
+| File formats | Thumbnail |
+| --- | --- |
+| NC, TAP, NGC, GCODE | CNC toolpath, including supported rotary A-axis moves; rapid moves hidden, depth-coloured cutting paths |
+| STL (binary and ASCII) | Shaded 3D geometry |
+| OBJ | Shaded 3D geometry, without external textures or materials |
+
+- Three independent native C++ thumbnail providers, one installer.
+- Automatic framing and an axonometric view.
+- Direct CPU rendering with a depth buffer for meshes: no decimation, textures, highlighted edges or GPU requirement.
+- Automatic view selection using triangle density, with a visible-detail fallback for ambiguous reliefs.
+- Windows thumbnail caching; no resident application, service, network access or changes to the input files.
+- Select G-code, STL and OBJ independently during installation.
+
+## Installation
+
+1. Download and extract the installer ZIP linked above.
+2. Run `CNC-Thumbnails-Setup-0.2.0-x64.exe` and choose English or Italian.
+3. Select the formats to enable and complete the wizard (administrator rights required).
+4. Open File Explorer and choose Large or Extra large icons.
+
+The installer preserves other thumbnail handlers it detects and does not change default file-opening applications. If a format already has a thumbnail provider, that association may be skipped. Make sure Explorer is configured to show thumbnails, not just icons. If stale thumbnails persist, clear the Windows thumbnail cache or sign out and back in. Uninstall from Settings > Apps > CNC Thumbnails.
+
+## Performance
+
+Measured on 18 December 2026 on the Windows GitHub Actions runner, rendering a synthetic planar binary STL already in memory to 256 px. Density mode is used by the installed mesh providers.
+
+| Triangles | Detail mode | Density mode |
+| ---: | ---: | ---: |
+| 10,082 | 3.1 ms | 3.4 ms |
+| 100,352 | 24 ms | 26 ms |
+| 999,698 | 226 ms | 247 ms |
+| 2,000,000 | 449 ms | 491 ms |
+
+These figures exclude disk I/O, Explorer integration and concurrent thumbnail requests. Real scans, OBJ parsing, hardware and model complexity can change the results.
+
+## Verification and limitations
+
+The linked beta build passed all five automated core/COM tests, the mesh benchmark, and installer tests covering registration of all three providers, preservation of a conflicting handler, component selection and uninstallation. Broader real-world testing on Windows is still needed.
+
+This is a recognition aid, not a CNC simulator or toolpath safety validator. Rotary orientation and mesh front selection are heuristics. Unsupported commands, file sizes or resource limits can prevent a thumbnail. OBJ support is geometry-only (triangles and convex polygons). See the Italian technical documentation below and [mesh implementation notes](docs/MESH.md) for precise limits.
+
+## Feedback
+
+Please use [Issues](https://github.com/dannab/GCodeThumbnail/issues) for bug reports. Include Windows version, file format, approximate file size/triangle count, expected and actual thumbnail, and a non-confidential example if possible. Do not upload proprietary customer models without permission.
+
+## License status
+
+The repository is publicly visible, but an explicit software license has not yet been selected. No open-source or redistribution permission is implied by public visibility.
+
+---
+
+## Documentazione italiana
+
+**CNC Thumbnails v0.2.0 (beta)** — Miniature native per G-code, STL e OBJ in Esplora file. [Scarica il pacchetto di prova](https://github.com/dannab/GCodeThumbnail/actions/runs/50324612274/artifacts/17238414890).
 
 Tre estensioni native Windows 10/11 x64 per mostrare nelle miniature di Esplora file il percorso utensile CNC e i modelli STL/OBJ. Un solo setup, DLL indipendenti. Non è un visualizzatore interattivo, non esegue G-code e non modifica i file sorgente. Nessuna libreria esterna o servizio residente; Windows gestisce la cache. Implementazione indipendente (non usa codice di SlimFigUI).
 
@@ -29,11 +96,11 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-GitHub Actions compila le tre DLL, esegue i cinque test core/COM, il benchmark mesh e il test automatico di installazione, disinstallazione e rispetto delle associazioni esistenti. L'uso reale in Explorer deve essere collaudato sui PC destinatari.
+La build beta del 18 dicembre 2026 ha superato i cinque test core/COM, il benchmark mesh e i test di installazione, disinstallazione, selezione componenti e rispetto delle associazioni esistenti. Rimane il collaudo su altri PC Windows.
 
 ## Installazione guidata (consigliata)
 
-Scaricare l'artefatto `CNC-Thumbnails-Setup-0.2.0-x64` da GitHub Actions, estrarre l'EXE e avviarlo. Installazione guidata in italiano o inglese; selezione G-code, STL e OBJ (tutti selezionati per impostazione iniziale). Richiede privilegi di amministratore, non richiede PowerShell, Visual Studio, connessione Internet o servizi aggiuntivi. Compatibile con Windows 10/11 x64. Il setup non è firmato digitalmente: Windows potrebbe mostrare un avviso SmartScreen. Distribuire solo il setup ottenuto dalla propria build verificata.
+Scaricare l'artefatto `CNC-Thumbnails-Setup-0.2.0-x64` da GitHub Actions, estrarre l'EXE e avviarlo. Installazione guidata in italiano o inglese; selezione G-code, STL e OBJ (tutti selezionati per impostazione iniziale). Richiede privilegi di amministratore, non richiede PowerShell, Visual Studio, connessione Internet o servizi aggiuntivi. Compatibile con Windows 10/11 x64. Il setup non è firmato digitalmente: Windows potrebbe mostrare un avviso SmartScreen. Usare il setup ottenuto dalla build verificata. Una licenza di distribuzione non è ancora stata scelta.
 
 Per rimuoverlo: Impostazioni di Windows > App > CNC Thumbnails > Disinstalla. Il setup mantiene la cartella Program Files\GCodeThumbnail e il CLSID G-code precedente, non cambia i programmi predefiniti e conserva eventuali altri gestori di miniature rilevati. Se STL/OBJ sono già gestiti da un altro provider, le relative associazioni vengono saltate; eventuali configurazioni di altri profili possono prevalere. Per cambiare la selezione di componenti di una installazione precedente, disinstallare prima e reinstallare. Se la DLL è in uso può essere necessario un riavvio. La cache non viene cancellata automaticamente.
 
