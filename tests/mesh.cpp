@@ -61,6 +61,15 @@ int main(){
     d=render(plaque(false,true),Format::OBJ,256,ViewMode::Density);
     check(d.densitySelected&&d.camera==0,"density detects upper detailed face");
     check(!render("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",Format::OBJ,128,ViewMode::Density).densitySelected,"sparse input falls back");
+    // Compare fixed cameras with previously verified automatic selections.
+    const auto upper=plaque(false,true),lower=plaque(false,false);
+    auto top=render(upper,Format::OBJ,256,ViewMode::FixedTop);
+    auto bottom=render(lower,Format::OBJ,256,ViewMode::FixedBottom);
+    check(top.camera==0&&!top.densitySelected&&top.image.pixels==render(upper,Format::OBJ,256).image.pixels,"fixed top sees +Z relief");
+    check(bottom.camera==2&&!bottom.densitySelected&&bottom.image.pixels==render(lower,Format::OBJ,256).image.pixels,"fixed bottom sees -Z relief");
+    check(top.image.pixels!=render(upper,Format::OBJ,256,ViewMode::FixedBottom).image.pixels,"opposite views differ");
+    check(bottom.image.pixels!=render(lower,Format::OBJ,256,ViewMode::FixedTop).image.pixels,"opposite views differ");
+    auto bottomQuad=render("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n",Format::OBJ,256,ViewMode::FixedBottom);
     for(int n:{71,224,707,1000}){
         unsigned count=2u*n*n;
         std::string s(80,'\0');s.replace(0,5,"solid");put(s,count);s.reserve(84ull+50ull*count);
@@ -74,6 +83,11 @@ int main(){
         ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
         check(!dr.densitySelected&&dr.image.pixels==quad.image.pixels,"uniform planar mesh falls back");
         std::cout<<count<<" triangles: "<<ms<<" ms (density mode, in-memory binary STL)\n";
+        t=std::chrono::steady_clock::now();
+        auto fr=render(s,Format::STL,256,ViewMode::FixedBottom);
+        ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
+        check(fr.triangles==count&&fr.camera==2&&!fr.densitySelected&&fr.image.pixels==bottomQuad.image.pixels,"fixed camera dense planar mesh");
+        std::cout<<count<<" triangles: "<<ms<<" ms (fixed bottom, in-memory binary STL)\n";
     }
     std::cout<<"mesh tests passed\n";
 }

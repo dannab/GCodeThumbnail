@@ -23,7 +23,7 @@ jobs:
           Copy-Item examples -Destination dist -Recurse
       - uses: actions/upload-artifact@v4
         with:
-          name: CNC-Thumbnails-Diagnostics-x64
+          name: Mesh-Fixed-Z-Test-x64
           path: dist/
       - name: Build graphical installer
         shell: pwsh
@@ -37,6 +37,6 @@ jobs:
         run: ./installer/smoke-test.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: CNC-Thumbnails-Setup-0.2.1-x64
-          path: setup-output/CNC-Thumbnails-Setup-0.2.1-x64.exe
+          name: CNC-Thumbnails-Fixed-Z-Test-0.2.1-x64
+          path: setup-output/CNC-Thumbnails-Fixed-Z-Test-0.2.1-x64.exe
           if-no-files-found: error

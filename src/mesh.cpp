@@ -249,6 +249,16 @@ struct Interest {
 Result render(std::string_view bytes,Format format,unsigned size,ViewMode mode){
     if(bytes.empty()||bytes.size()>maxBytes||!size)bad();
     const auto deadline=Clock::now()+std::chrono::seconds(8);
+    // Fixed camera experiment: original two-pass rasterizer. Only calculate
+    // projected bounds and draw once. No density sampling or view comparisons.
+    if(mode==ViewMode::FixedTop||mode==ViewMode::FixedBottom){
+        const int camera=mode==ViewMode::FixedTop?0:2;
+        Bounds bounds;
+        auto count=walk(bytes,format,deadline,[&](P a,P b,P c){
+            bounds.add(project(a,camera));bounds.add(project(b,camera));bounds.add(project(c,camera));
+        });
+        return {draw(bytes,format,std::clamp(size,16u,512u),deadline,bounds,camera),count,camera,false};
+    }
     Bounds world,views[4];Interest interest;
     const bool density=mode==ViewMode::Density;
     if(density)interest.points.reserve(Interest::capacity);

@@ -2,7 +2,7 @@
 #include "core.hpp"
 namespace mesh {
 enum class Format { STL, OBJ };
-enum class ViewMode { Detail, Density };
+enum class ViewMode { Detail, Density, FixedTop, FixedBottom };
 struct Result {
     gc::Image image;
     std::uint64_t triangles=0;
