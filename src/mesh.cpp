@@ -18,7 +18,28 @@ struct P { double x=0,y=0,z=0; };
 P operator-(P a,P b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
 P cross(P a,P b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 double dot(P a,P b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+// All orientation transforms are proper rotations, not reflections.
+// up: 0 +Z, 1 -Z, 2 +X, 3 -X, 4 +Y, 5 -Y (source coordinates).
+P orient(P p,int up){
+    switch(up){
+        case 1:return {p.x,-p.y,-p.z};
+        case 2:return {-p.z,p.y,p.x};
+        case 3:return {p.z,p.y,-p.x};
+        case 4:return {p.x,-p.z,p.y};
+        case 5:return {p.x,p.z,-p.y};
+        default:return p;
+    }
+}
 P project(P p,int camera=0){
+    if(camera>=10){
+        int up=(camera-10)/4,az=(camera-10)%4;
+        p=orient(p,up);
+        // Azimuth 45, 135, 225, 315 degrees; elevation 30 degrees.
+        constexpr double k=.7071067811865475244, ce=.8660254037844386468;
+        double ca=(az==0||az==3)?k:-k,sa=(az<2)?k:-k;
+        double along=ca*p.x+sa*p.y;
+        return {sa*p.x-ca*p.y,.5*along-ce*p.z,ce*along+.5*p.z};
+    }
     if(camera==1||camera==3){p.x=-p.x;p.y=-p.y;}
     if(camera==2||camera==3)return {.8660254038*p.x-.5*p.y,-.2867882182*p.x-.4967317649*p.y-.8191520443*p.z,.4095760221*p.x+.7094064799*p.y-.5735764364*p.z};
     // Identical orthographic camera to G-code; depth increases toward viewer.
@@ -155,6 +176,127 @@ gc::Image draw(std::string_view bytes,Format format,unsigned w,Clock::time_point
     if(!pixels||std::none_of(depth.begin(),depth.end(),[](double x){return std::isfinite(x);}))bad();
     return im;
 }
+
+// Base detection uses actual flat support area near an exterior bounding plane,
+// not triangle counts, tessellation density or unreliable STL normal fields.
+double coord(P p,int axis){return axis==0?p.x:axis==1?p.y:p.z;}
+int chooseUp(std::string_view bytes,Format format,Clock::time_point deadline,const Bounds& world){
+    int defaultUp=format==Format::STL?0:4;
+    P extent=world.hi-world.lo;
+    double longest=std::max({extent.x,extent.y,extent.z});
+    if(!(longest>0))bad();
+    // Base area candidates: lower/upper X, lower/upper Y, lower/upper Z.
+    std::array<double,6> areas{};
+    walk(bytes,format,deadline,[&](P a,P b,P c){
+        P n=cross(b-a,c-a);
+        double n2=dot(n,n);
+        if(n2<=0)return;
+        // A face must be almost parallel to the proposed support plane.
+        for(int axis=0;axis<3;++axis){
+            double e=coord(extent,axis);
+            if(e<=longest*1e-8)continue;
+            double v=coord(n,axis);
+            if(v*v<.95*.95*n2)continue;
+            double lo=std::min({coord(a,axis),coord(b,axis),coord(c,axis)});
+            double hi=std::max({coord(a,axis),coord(b,axis),coord(c,axis)});
+            double tol=std::min(e*.05,longest*.008);
+            // Projected area is enough for nearly axis-aligned faces, no sqrt.
+            double area=.5*std::abs(v);
+            if(hi<=coord(world.lo,axis)+tol)areas[2*axis]+=area;
+            if(lo>=coord(world.hi,axis)-tol)areas[2*axis+1]+=area;
+        }
+    });
+    constexpr int sideToUp[6]={2,3,4,5,0,1};
+    int defaultSide=defaultUp==0?4:2;
+    int best=int(std::max_element(areas.begin(),areas.end())-areas.begin());
+    double runner=0;
+    for(int i=0;i<6;++i)if(i!=best)runner=std::max(runner,areas[i]);
+    // Do not turn a cube, ambiguous object or tiny isolated patch upside down.
+    if(best!=defaultSide&&areas[best]>2*areas[defaultSide]&&
+       areas[best]>1.20*runner&&areas[best]>longest*longest*.002)
+        return sideToUp[best];
+    return defaultUp;
+}
+Bounds boxView(const Bounds& world,int camera){
+    Bounds b;
+    for(int i=0;i<8;++i)b.add(project({(i&1)?world.hi.x:world.lo.x,
+        (i&2)?world.hi.y:world.lo.y,(i&4)?world.hi.z:world.lo.z},camera));
+    return b;
+}
+struct Probe {
+    static constexpr int W=32;
+    Bounds bounds;
+    double scale=1,cx=0,cy=0;
+    std::array<double,W*W> depth;
+    explicit Probe(const Bounds& b):bounds(b){
+        double span=std::max(b.hi.x-b.lo.x,b.hi.y-b.lo.y);
+        if(!(span>0))bad();
+        scale=(W-1)*.86/span;
+        cx=(b.hi.x+b.lo.x)*.5;cy=(b.hi.y+b.lo.y)*.5;
+        depth.fill(-std::numeric_limits<double>::infinity());
+    }
+    void add(P a,P b,P c,int camera){
+        auto v=[&](P p){p=project(p,camera);return P{(p.x-cx)*scale+(W-1)*.5,(p.y-cy)*scale+(W-1)*.5,p.z-bounds.lo.z};};
+        a=v(a);b=v(b);c=v(c);
+        double area=edge(a,b,c.x,c.y);if(std::abs(area)<1e-14)return;
+        if(area<0){std::swap(b,c);area=-area;}
+        int x0=std::max(0,int(std::ceil(std::min({a.x,b.x,c.x})))),
+            x1=std::min(W-1,int(std::floor(std::max({a.x,b.x,c.x})))),
+            y0=std::max(0,int(std::ceil(std::min({a.y,b.y,c.y})))),
+            y1=std::min(W-1,int(std::floor(std::max({a.y,b.y,c.y}))));
+        if(x0>x1||y0>y1)return;
+        double inv=1/area;
+        for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x){
+            double wa=edge(b,c,x,y),wb=edge(c,a,x,y),wc=edge(a,b,x,y);
+            if(wa<-1e-9||wb<-1e-9||wc<-1e-9)continue;
+            double z=(wa*a.z+wb*b.z+wc*c.z)*inv;
+            auto& d=depth[size_t(y)*W+x];if(z>d)d=z;
+        }
+    }
+    double score(double length) const {
+        unsigned occupied=0,n=0;double sum=0;
+        for(double d:depth)if(std::isfinite(d))++occupied;
+        // Local second differences suppress the constant depth gradient of a
+        // tilted flat back. Occupancy is a small tie-breaker, not the main score.
+        for(int y=1;y<W-1;++y)for(int x=1;x<W-1;++x){
+            size_t i=size_t(y)*W+x;double d=depth[i];if(!std::isfinite(d))continue;
+            for(int step:{1,W}){
+                double l=depth[i-step],r=depth[i+step];
+                if(std::isfinite(l)&&std::isfinite(r)){
+                    sum+=std::min(.2,std::abs(l-2*d+r)/length);++n;
+                }
+            }
+        }
+        return (n>=16?sum/n:0)*std::min(1.,occupied/180.)+.002*occupied/(W*W);
+    }
+};
+Result baseRender(std::string_view bytes,Format format,unsigned size,Clock::time_point deadline,bool angles){
+    Bounds world;
+    auto count=walk(bytes,format,deadline,[&](P a,P b,P c){world.add(a);world.add(b);world.add(c);});
+    int up=chooseUp(bytes,format,deadline,world);
+    int camera=10+4*up;
+    Bounds tight[4];
+    // One additional geometry traversal for all four 32px depth probes.
+    // In base-only mode this pass just finds tight framing for one camera.
+    if(angles){
+        std::array<Probe,4> probes{Probe(boxView(world,camera)),Probe(boxView(world,camera+1)),
+            Probe(boxView(world,camera+2)),Probe(boxView(world,camera+3))};
+        walk(bytes,format,deadline,[&](P a,P b,P c){
+            for(int i=0;i<4;++i){
+                probes[i].add(a,b,c,camera+i);
+                tight[i].add(project(a,camera+i));tight[i].add(project(b,camera+i));tight[i].add(project(c,camera+i));
+            }
+        });
+        double length=std::sqrt(dot(world.hi-world.lo,world.hi-world.lo));
+        if(!(length>0))bad();
+        int best=0;double score=probes[0].score(length);
+        for(int i=1;i<4;++i){double v=probes[i].score(length);if(v>score*1.05+1e-6){score=v;best=i;}}
+        return {draw(bytes,format,std::clamp(size,16u,512u),deadline,tight[best],camera+best),count,camera+best,false};
+    }
+    walk(bytes,format,deadline,[&](P a,P b,P c){tight[0].add(project(a,camera));tight[0].add(project(b,camera));tight[0].add(project(c,camera));});
+    return {draw(bytes,format,std::clamp(size,16u,512u),deadline,tight[0],camera),count,camera,false};
+}
+
 // Measure detail inside the visible surface, not the silhouette against the background.
 double detail(const gc::Image& im){
     auto fg=[](uint32_t p){return p!=0xfff8fafc;};
@@ -249,6 +391,8 @@ struct Interest {
 Result render(std::string_view bytes,Format format,unsigned size,ViewMode mode){
     if(bytes.empty()||bytes.size()>maxBytes||!size)bad();
     const auto deadline=Clock::now()+std::chrono::seconds(8);
+    if(mode==ViewMode::AutoBase||mode==ViewMode::AutoAngles)
+        return baseRender(bytes,format,size,deadline,mode==ViewMode::AutoAngles);
     // Fixed camera experiment: original two-pass rasterizer. Only calculate
     // projected bounds and draw once. No density sampling or view comparisons.
     if(mode==ViewMode::FixedTop||mode==ViewMode::FixedBottom){

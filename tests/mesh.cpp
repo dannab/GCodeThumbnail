@@ -69,6 +69,15 @@ int main(){
     check(bottom.camera==2&&!bottom.densitySelected&&bottom.image.pixels==render(lower,Format::OBJ,256).image.pixels,"fixed bottom sees -Z relief");
     check(top.image.pixels!=render(upper,Format::OBJ,256,ViewMode::FixedBottom).image.pixels,"opposite views differ");
     check(bottom.image.pixels!=render(lower,Format::OBJ,256,ViewMode::FixedTop).image.pixels,"opposite views differ");
+    // The test plaques use OBJ syntax even for source Z-up models.
+    // A broad flat backing must override the default Y-up convention.
+    auto upIndex=[](int camera){return (camera-10)/4;};
+    check(upIndex(render(upper,Format::OBJ,256,ViewMode::AutoBase).camera)==0,"base finds -Z support");
+    check(upIndex(render(lower,Format::OBJ,256,ViewMode::AutoBase).camera)==1,"base finds +Z support");
+    auto yUp=render(plaque(true,true),Format::OBJ,256,ViewMode::AutoBase);
+    check(upIndex(yUp.camera)==4,"OBJ Y-up base");
+    auto angled=render(upper,Format::OBJ,256,ViewMode::AutoAngles);
+    check(upIndex(angled.camera)==0&&!angled.image.pixels.empty(),"four depth probes keep selected base");
     auto bottomQuad=render("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n",Format::OBJ,256,ViewMode::FixedBottom);
     for(int n:{71,224,707,1000}){
         unsigned count=2u*n*n;
@@ -88,6 +97,16 @@ int main(){
         ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
         check(fr.triangles==count&&fr.camera==2&&!fr.densitySelected&&fr.image.pixels==bottomQuad.image.pixels,"fixed camera dense planar mesh");
         std::cout<<count<<" triangles: "<<ms<<" ms (fixed bottom, in-memory binary STL)\n";
+        t=std::chrono::steady_clock::now();
+        auto br=render(s,Format::STL,256,ViewMode::AutoBase);
+        ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
+        check(br.triangles==count&&br.camera==10&&!br.image.pixels.empty(),"base-only planar input");
+        std::cout<<count<<" triangles: "<<ms<<" ms (base only, in-memory binary STL)\n";
+        t=std::chrono::steady_clock::now();
+        auto ar=render(s,Format::STL,256,ViewMode::AutoAngles);
+        ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
+        check(ar.triangles==count&&upIndex(ar.camera)==0&&!ar.image.pixels.empty(),"angle probes planar input");
+        std::cout<<count<<" triangles: "<<ms<<" ms (base + four probes, in-memory binary STL)\n";
     }
     std::cout<<"mesh tests passed\n";
 }

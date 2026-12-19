@@ -51,9 +51,9 @@ public:
                 if(contents.size()+got>maxBytes||std::chrono::steady_clock::now()-start>std::chrono::seconds(3))return E_FAIL;
                 contents.append(buffer,got);if(hr==S_FALSE||!got)break;}
             #if defined(GCT_STL)
-            auto im=mesh::render(contents,mesh::Format::STL,cx,mesh::ViewMode::FixedBottom).image;
+            auto im=mesh::render(contents,mesh::Format::STL,cx,mesh::ViewMode::AutoAngles).image;
 #elif defined(GCT_OBJ)
-            auto im=mesh::render(contents,mesh::Format::OBJ,cx,mesh::ViewMode::FixedBottom).image;
+            auto im=mesh::render(contents,mesh::Format::OBJ,cx,mesh::ViewMode::AutoAngles).image;
 #else
             auto im=gc::render(gc::parse(contents),cx);
 #endif

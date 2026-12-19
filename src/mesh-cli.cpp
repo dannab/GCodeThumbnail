@@ -18,11 +18,13 @@ int wmain(int argc,wchar_t** argv){
 #else
 int main(int argc,char** argv){
 #endif
-    try{if(argc!=3&&argc!=4){std::cerr<<"Usage: mesh-render input.stl/obj output.bmp [--top|--bottom|--detail|--density]\n";return 2;}
-        auto mode=mesh::ViewMode::FixedBottom;
+    try{if(argc!=3&&argc!=4){std::cerr<<"Usage: mesh-render input.stl/obj output.bmp [--base|--angles|--top|--bottom|--detail|--density]\n";return 2;}
+        auto mode=mesh::ViewMode::AutoAngles;
         if(argc==4){
             std::filesystem::path option(argv[3]);
-            if(option=="--top")mode=mesh::ViewMode::FixedTop;
+            if(option=="--base")mode=mesh::ViewMode::AutoBase;
+            else if(option=="--angles")mode=mesh::ViewMode::AutoAngles;
+            else if(option=="--top")mode=mesh::ViewMode::FixedTop;
             else if(option=="--bottom")mode=mesh::ViewMode::FixedBottom;
             else if(option=="--detail")mode=mesh::ViewMode::Detail;
             else if(option=="--density")mode=mesh::ViewMode::Density;

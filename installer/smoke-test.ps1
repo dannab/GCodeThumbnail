@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$setup = (Resolve-Path 'setup-output/CNC-Thumbnails-Fixed-Z-Test-0.2.1-x64.exe').Path
+$setup = (Resolve-Path 'setup-output/CNC-Thumbnails-Base-Angle-Test-0.2.1-x64.exe').Path
 $dir = Join-Path $env:ProgramFiles 'GCodeThumbnail'
 $handler = '{E357FCCD-A995-4576-B01F-234630154E96}'
 $other = '{AAEEDEAD-5555-4444-9999-ABCD12345678}'
